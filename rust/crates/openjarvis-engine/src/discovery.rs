@@ -15,6 +15,14 @@ pub struct EngineInfo {
     pub models: Vec<String>,
 }
 
+pub(crate) fn compat_engine_for_discovery(name: &str, host: &str) -> OpenAICompatEngine {
+    if name == "mlx" {
+        OpenAICompatEngine::mlx_with_options(host, None, 5.0)
+    } else {
+        OpenAICompatEngine::new(name, host, None, 5.0)
+    }
+}
+
 /// Probe known engine endpoints and return those that respond.
 pub fn discover_engines(config: &JarvisConfig) -> Vec<EngineInfo> {
     let mut found = Vec::new();
@@ -44,7 +52,7 @@ pub fn discover_engines(config: &JarvisConfig) -> Vec<EngineInfo> {
     ];
 
     for (name, host) in compat_engines {
-        let engine = OpenAICompatEngine::new(name, host, None, 5.0);
+        let engine = compat_engine_for_discovery(name, host);
         if engine.health() {
             let models = engine.list_models().unwrap_or_default();
             found.push(EngineInfo {

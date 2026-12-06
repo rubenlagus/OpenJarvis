@@ -25,13 +25,6 @@ impl OpenAICompatEngine {
         timeout_secs: f64,
     ) -> Self {
         let host = host.trim_end_matches('/').to_string();
-        let api_key = if engine_name == "mlx" {
-            api_key.filter(|key| !key.is_empty()).or_else(|| {
-                std::env::var("MLX_API_KEY").ok().filter(|key| !key.is_empty())
-            })
-        } else {
-            api_key
-        };
         let timeout = std::time::Duration::from_secs_f64(timeout_secs);
         let client = reqwest::blocking::Client::builder()
             .timeout(timeout)
@@ -59,7 +52,14 @@ impl OpenAICompatEngine {
     }
 
     pub fn mlx(host: &str) -> Self {
-        Self::new("mlx", host, None, 120.0)
+        Self::mlx_with_options(host, None, 120.0)
+    }
+
+    pub fn mlx_with_options(host: &str, api_key: Option<String>, timeout_secs: f64) -> Self {
+        let api_key = api_key.filter(|key| !key.is_empty()).or_else(|| {
+            std::env::var("MLX_API_KEY").ok().filter(|key| !key.is_empty())
+        });
+        Self::new("mlx", host, api_key, timeout_secs)
     }
 
     pub fn lmstudio(host: &str) -> Self {
@@ -354,14 +354,13 @@ mod tests {
         let previous = std::env::var_os("MLX_API_KEY");
         std::env::set_var("MLX_API_KEY", "mlx-test-key");
         let engine = OpenAICompatEngine::mlx("http://localhost:8080");
-        let discovered =
-            OpenAICompatEngine::new("mlx", "http://localhost:8080", None, 5.0);
-        let explicit = OpenAICompatEngine::new(
-            "mlx",
+        let discovered = crate::discovery::compat_engine_for_discovery("mlx", "http://localhost:8080");
+        let explicit = OpenAICompatEngine::mlx_with_options(
             "http://localhost:8080",
             Some("explicit-key".into()),
             5.0,
         );
+        let generic = OpenAICompatEngine::new("mlx", "http://localhost:8080", None, 5.0);
         match previous {
             Some(value) => std::env::set_var("MLX_API_KEY", value),
             None => std::env::remove_var("MLX_API_KEY"),
@@ -369,6 +368,8 @@ mod tests {
         assert_eq!(engine.build_headers()[reqwest::header::AUTHORIZATION], "Bearer mlx-test-key");
         assert_eq!(discovered.build_headers()[reqwest::header::AUTHORIZATION], "Bearer mlx-test-key");
         assert_eq!(explicit.build_headers()[reqwest::header::AUTHORIZATION], "Bearer explicit-key");
+        assert!(!generic.build_headers().contains_key(reqwest::header::AUTHORIZATION));
+        assert_eq!(discovered.timeout, std::time::Duration::from_secs(5));
     }
 
     #[test]
