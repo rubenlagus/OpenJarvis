@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
 
 from openjarvis.core.types import Message, Role
 from openjarvis.engine.openai_compat_engines import (
+    MLXEngine,
     OpenAICompatEngine,
     VLLMEngine,
     normalize_openai_base_url,
@@ -21,6 +24,44 @@ _CHAT_RESPONSE = {
 
 
 class TestAuthorizationHeader:
+    @pytest.mark.asyncio
+    async def test_mlx_env_key_for_sync_and_stream(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("MLX_API_KEY", "mlx-test-key")
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            if request.url.path.endswith("/models"):
+                return httpx.Response(200, json={"data": []})
+            if json.loads(request.content).get("stream"):
+                return httpx.Response(200, text="data: [DONE]\n")
+            return httpx.Response(200, json=_CHAT_RESPONSE)
+
+        engine = MLXEngine(host="http://testhost:8080")
+        engine._client.close()
+        engine._client = httpx.Client(
+            base_url=engine._host,
+            headers=engine._headers,
+            transport=httpx.MockTransport(handler),
+        )
+        engine._async_transport = httpx.MockTransport(handler)
+        try:
+            assert engine.health()
+            engine.list_models()
+            engine.generate([Message(role=Role.USER, content="hi")], model="m")
+            messages = [Message(role=Role.USER, content="hi")]
+            async for _ in engine.stream(messages, model="m"):
+                pass
+            async for _ in engine.stream_full(messages, model="m"):
+                pass
+            assert len(requests) == 5
+            assert all(
+                r.headers["Authorization"] == "Bearer mlx-test-key" for r in requests
+            )
+        finally:
+            engine.close()
     def test_bearer_header_sent_when_api_key_set(self) -> None:
         engine = OpenAICompatEngine(host="http://testhost:9000", api_key="sk-test")
         with respx.mock:

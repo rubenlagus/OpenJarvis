@@ -173,6 +173,7 @@ The MLX backend serves models via the MLX framework on Apple Silicon. It uses th
 
 - **Default host:** `http://localhost:8080`
 - **Health check:** `GET /v1/models`
+- **Authentication:** Set `MLX_API_KEY` to send a bearer token when connecting to an authenticated MLX-compatible server. Leave it unset for servers without authentication.
 - **Best for:** Apple Silicon Macs (M1/M2/M3/M4) running MLX-format or GGUF models natively
 
 ### LM Studio
